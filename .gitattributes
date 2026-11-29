@@ -1,0 +1,9 @@
+# 跨平台换行: shell 脚本必须是 LF, 否则 Android/Linux 上会 bad interpreter
+* text=auto eol=lf
+
+*.sh   text eol=lf
+*.yml  text eol=lf
+*.md   text eol=lf
+
+*.img  binary
+*.7z   binary
