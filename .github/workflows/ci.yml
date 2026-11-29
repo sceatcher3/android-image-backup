@@ -1,0 +1,21 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 语法检查
+        run: bash -n scripts/dump_and_upload.sh
+      - name: shellcheck
+        run: shellcheck -x -s bash scripts/dump_and_upload.sh tests/smoke_test.sh
+      - name: 离线自检
+        run: bash tests/smoke_test.sh

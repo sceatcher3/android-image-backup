@@ -1,0 +1,11 @@
+# 提取产物: 镜像属于 Release 资产, 不进仓库
+android-images-*/
+*.img
+SHA256SUMS
+MANIFEST.json
+
+# 临时文件
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
