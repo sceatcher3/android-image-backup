@@ -14,8 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 语法检查
-        run: bash -n scripts/dump_and_upload.sh
+        run: |
+          bash -n scripts/dump_images.sh
+          bash -n scripts/pull_images.sh
       - name: shellcheck
-        run: shellcheck -x -s bash scripts/dump_and_upload.sh tests/smoke_test.sh
-      - name: 离线自检
+        run: shellcheck -x -s bash scripts/dump_images.sh scripts/pull_images.sh tests/smoke_test.sh
+      - name: 离线自检(含防复活守卫)
         run: bash tests/smoke_test.sh

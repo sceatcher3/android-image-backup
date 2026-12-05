@@ -1,0 +1,47 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 校验 tag 与脚本 VERSION 一致
+        run: |
+          tag="$GITHUB_REF_NAME"
+          ver=$(sed -n 's/^VERSION="\([^"]*\)"/\1/p' scripts/dump_images.sh | head -n1)
+          pver=$(sed -n 's/^VERSION="\([^"]*\)"/\1/p' scripts/pull_images.sh | head -n1)
+          echo "tag=$tag dump=$ver pull=$pver"
+          if [ "$tag" != "v$ver" ]; then echo "tag 与 dump_images.sh 的 VERSION 不一致"; exit 1; fi
+          if [ "$pver" != "$ver" ]; then echo "两个脚本的 VERSION 不一致"; exit 1; fi
+
+      - name: 语法与静态检查
+        run: |
+          bash -n scripts/dump_images.sh
+          bash -n scripts/pull_images.sh
+          shellcheck -x -s bash scripts/dump_images.sh scripts/pull_images.sh tests/smoke_test.sh
+
+      - name: 离线自检
+        run: bash tests/smoke_test.sh
+
+      - name: 生成校验和
+        run: |
+          cd scripts
+          sha256sum dump_images.sh pull_images.sh > ../SHA256SUMS
+          cat ../SHA256SUMS
+
+      - name: 发布 Release(只含工具, 不含镜像)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            scripts/dump_images.sh scripts/pull_images.sh SHA256SUMS \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file RELEASE_NOTES.md
