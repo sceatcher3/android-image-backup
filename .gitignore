@@ -1,12 +1,2 @@
 # 镜像属于本地备份, 不进仓库(仓库只分发工具)
-android-images-*/
 *.img
-SHA256SUMS
-MANIFEST.json
-MANIFEST.txt
-
-# 临时文件
-*.log
-*.tmp
-.DS_Store
-Thumbs.db

@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
 #==============================================================================
-# dump_images.sh  v2.0.0
+# dump_images.sh  v3.0.0
 #
-#   把 Android 设备的关键镜像分区提取到设备本地目录. 不联网, 不上传, 不需要 token.
+#   把 Android 设备的关键镜像分区提取到脚本所在目录. 不联网, 不上传.
 #
 #   默认分区: boot init_boot vendor_boot recovery dtbo vbmeta vbmeta_system vbmeta_vendor
 #             (设备上不存在的会自动跳过, 也可用 -p 指定)
-#   默认落地: /sdcard/Download/android-images-<时间>  (文件管理器可见, 方便 adb pull)
-#   附带产物: SHA256SUMS + MANIFEST.json (无 jq 时写 MANIFEST.txt)
-#
-#   镜像只留本地. 要把这批镜像取到电脑, 在 PC 端跑同仓库的 pull_images.sh.
-#   本仓库的 GitHub Release 只分发工具本身, 从不存放镜像.
-#
-#   依赖: bash 4+, dd, sha256sum, root.  jq 可选(只影响 MANIFEST 格式).
+#   默认落地: 脚本所在目录, 产物只有 *.img (要设备信息用 --list)
+#   依赖: bash 4+, dd, root.
 #   用法:
 #     adb push dump_images.sh /data/local/tmp/
 #     adb root
@@ -22,22 +17,20 @@
 #==============================================================================
 set -Eeuo pipefail
 
-VERSION="2.0.0"
+VERSION="3.0.0"
 
 #------------------------------------------------------------------ 默认配置
 DEFAULT_PARTITIONS="boot init_boot vendor_boot recovery dtbo vbmeta vbmeta_system vbmeta_vendor"
 EXTRA_CANDIDATES="misc dtb"
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
 OUTDIR=""
 PART_LIST="$DEFAULT_PARTITIONS"
 DRY_RUN=0
 BOTH_SLOTS=0
 DO_LIST=0
 ASSUME_YES=0
-HAS_JQ=0
-MANIFEST_NAME="MANIFEST.json"
 
-TS=$(date +%Y%m%d-%H%M%S)
 SLOT=""
 BYNAME=""
 WORKDIR=""
@@ -46,8 +39,6 @@ DEVICE="unknown"
 BRAND="unknown"
 BUILD_ID="unknown"
 ANDROID_VER="unknown"
-FINGERPRINT="unknown"
-PATCH_LEVEL="unknown"
 
 TARGETS=()
 DONE_NAMES=()
@@ -71,8 +62,6 @@ human() {
 
 pad() { printf "%-14s" "$1"; }
 
-sha256_of() { sha256sum "$1" | cut -d " " -f 1; }
-
 cleanup() {
   if [ -n "$WORKDIR" ] && [ -d "$WORKDIR" ]; then rm -rf "$WORKDIR"; fi
   return 0
@@ -87,20 +76,19 @@ trap cleanup EXIT
 trap on_err ERR
 
 usage() {
-  echo "dump_images.sh v$VERSION - 提取 Android 关键分区镜像到设备本地(不联网)"
+  echo "dump_images.sh v$VERSION - 提取 Android 关键分区镜像到脚本所在目录(不联网)"
   echo ""
   echo "用法: $0 [选项]"
   echo ""
-  echo "  -d, --outdir DIR      镜像落地目录 (默认 /sdcard/Download/android-images-<时间>)"
+  echo "  -d, --outdir DIR      镜像落地目录 (默认: 脚本所在目录)"
   echo "  -p, --partitions LIST 逗号分隔的分区名, 或 all (含 misc/dtb)"
   echo "      --both-slots      连 _a / _b 两个槽一起提取"
   echo "      --list            只列出检测到的分区和大小"
   echo "      --dry-run         只检查环境并打印计划, 不提取"
-  echo "      --no-upload       兼容旧版的无操作旗标(本版从不上传)"
   echo "  -y, --yes             跳过交互确认"
   echo "  -h, --help            显示本帮助"
   echo ""
-  echo "镜像取到电脑: 在 PC 端跑 pull_images.sh"
+  echo "产物只有 *.img, 直接落在落地目录里."
   echo "退出码: 0 成功  1 参数或运行错误  3 环境不满足  5 部分分区提取失败"
 }
 
@@ -112,11 +100,8 @@ parse_args() {
       --both-slots)    BOTH_SLOTS=1; shift ;;
       --list)          DO_LIST=1; shift ;;
       --dry-run)       DRY_RUN=1; shift ;;
-      --no-upload)     warn "--no-upload 已无意义: 本版从不上传, 忽略该旗标"; shift ;;
       -y|--yes)        ASSUME_YES=1; shift ;;
       -h|--help)       usage; exit 0 ;;
-      -t|--token|-o|--owner|-r|--repo|--tag|--public|--clean)
-                       usage; die "参数 $1 属于已移除的上传功能; 镜像只保存本地, 不再上传" ;;
       *)               usage; die "未知参数: $1" ;;
     esac
   done
@@ -124,21 +109,11 @@ parse_args() {
 }
 
 preflight() {
-  local missing="" c
-  for c in dd sha256sum; do
-    have "$c" || missing="$missing $c"
-  done
-  if [ -n "$missing" ]; then
-    warn "缺少依赖:$missing"
+  if ! have dd; then
+    warn "缺少依赖: dd"
     echo "  Termux : pkg install coreutils"
     echo "  Debian : apt install coreutils"
     exit 3
-  fi
-  if have jq; then
-    HAS_JQ=1
-  else
-    MANIFEST_NAME="MANIFEST.txt"
-    warn "没有 jq, 清单将写成 MANIFEST.txt (纯文本); 需要 JSON 可 pkg install jq"
   fi
   if ! have getprop; then
     warn "没有 getprop, 不像是 Android 设备, 机型信息将标记为 unknown"
@@ -163,8 +138,6 @@ detect_device() {
     BRAND=$(prop ro.product.brand)
     BUILD_ID=$(prop ro.build.display.id)
     ANDROID_VER=$(prop ro.build.version.release)
-    FINGERPRINT=$(prop ro.build.fingerprint)
-    PATCH_LEVEL=$(prop ro.build.version.security_patch)
     SLOT=$(prop ro.boot.slot_suffix)
   fi
   if [ -z "${SLOT:-}" ] && [ -r /proc/cmdline ]; then
@@ -175,8 +148,6 @@ detect_device() {
   BRAND="${BRAND:-unknown}"
   BUILD_ID="${BUILD_ID:-unknown}"
   ANDROID_VER="${ANDROID_VER:-unknown}"
-  FINGERPRINT="${FINGERPRINT:-unknown}"
-  PATCH_LEVEL="${PATCH_LEVEL:-unknown}"
 }
 
 find_byname() {
@@ -254,11 +225,7 @@ list_only() {
 
 choose_outdir() {
   if [ -n "$OUTDIR" ]; then return 0; fi
-  local d
-  for d in /sdcard/Download /sdcard /data/local/tmp; do
-    if [ -d "$d" ] && [ -w "$d" ]; then OUTDIR="$d/android-images-$TS"; return 0; fi
-  done
-  OUTDIR="$PWD/android-images-$TS"
+  OUTDIR="$SCRIPT_DIR"
 }
 
 #------------------------------------------------------------------ 提取
@@ -308,55 +275,6 @@ extract_all() {
   sync 2>/dev/null || true
 }
 
-#------------------------------------------------------------------ 本地产物
-write_sums() {
-  local name
-  : > "$OUTDIR/SHA256SUMS"
-  for name in "${DONE_NAMES[@]}"; do
-    ( cd "$OUTDIR" && sha256sum "$name.img" >> SHA256SUMS )
-  done
-}
-
-write_manifest() {
-  local name size sha
-  if [ "$HAS_JQ" -eq 1 ]; then
-    local parts="[]"
-    for name in "${DONE_NAMES[@]}"; do
-      size=$(fsize "$OUTDIR/$name.img")
-      sha=$(sha256_of "$OUTDIR/$name.img")
-      parts=$(echo "$parts" | jq --arg n "$name" --argjson s "$size" --arg h "$sha" '. + [{name: $n, size: $s, sha256: $h}]')
-    done
-    jq -n --argjson parts "$parts" --arg gen "$TS" --arg brand "$BRAND" --arg model "$MODEL" \
-      --arg device "$DEVICE" --arg android "$ANDROID_VER" --arg build "$BUILD_ID" \
-      --arg fp "$FINGERPRINT" --arg patch "$PATCH_LEVEL" --arg slot "$SLOT" \
-      '{generated: $gen, device: {brand: $brand, model: $model, codename: $device, android: $android, build: $build, fingerprint: $fp, security_patch: $patch, active_slot: $slot}, partitions: $parts}' \
-      > "$OUTDIR/MANIFEST.json"
-    MANIFEST_NAME="MANIFEST.json"
-  else
-    {
-      echo "generated: $TS"
-      echo "brand: $BRAND"
-      echo "model: $MODEL"
-      echo "codename: $DEVICE"
-      echo "android: $ANDROID_VER"
-      echo "build: $BUILD_ID"
-      echo "fingerprint: $FINGERPRINT"
-      echo "security_patch: $PATCH_LEVEL"
-      echo "active_slot: $SLOT"
-      echo ""
-      echo "partitions:"
-      for name in "${DONE_NAMES[@]}"; do
-        size=$(fsize "$OUTDIR/$name.img")
-        sha=$(sha256_of "$OUTDIR/$name.img")
-        echo "  - name: $name"
-        echo "    size: $size"
-        echo "    sha256: $sha"
-      done
-    } > "$OUTDIR/MANIFEST.txt"
-    MANIFEST_NAME="MANIFEST.txt"
-  fi
-}
-
 #------------------------------------------------------------------ 主流程
 main() {
   parse_args "$@"
@@ -371,14 +289,15 @@ main() {
   if [ "${#TARGETS[@]}" -eq 0 ]; then die "没有可提取的分区, 用 -p 指定或检查 root"; fi
 
   need_root
-  mkdir -p "$OUTDIR"
+  if ! mkdir -p "$OUTDIR" || [ ! -w "$OUTDIR" ]; then
+    die "目录不可写: $OUTDIR (用 -d 指定可写目录)"
+  fi
 
   echo ""
   echo "设备 : $BRAND $MODEL ($DEVICE) / Android $ANDROID_VER / $BUILD_ID"
   echo "槽位 : ${SLOT:-单槽}"
   echo "分区 : ${TARGETS[*]}"
   echo "目录 : $OUTDIR"
-  echo "清单 : $MANIFEST_NAME"
   echo "上传 : 无 (镜像只保存本地)"
   echo ""
   if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
@@ -391,13 +310,10 @@ main() {
 
   extract_all
   if [ "${#DONE_NAMES[@]}" -eq 0 ]; then die "所有分区都提取失败"; fi
-  write_sums
-  write_manifest
 
   echo ""
   ok "提取完成: ${#DONE_NAMES[@]} 个分区 -> $OUTDIR"
-  echo "校验 : (cd $OUTDIR && sha256sum -c SHA256SUMS)"
-  echo "取到电脑: 在 PC 端跑 pull_images.sh"
+  echo "取到电脑: adb pull $OUTDIR"
 
   if [ "${#FAILED_NAMES[@]}" -gt 0 ]; then
     warn "以下分区提取失败: ${FAILED_NAMES[*]}"

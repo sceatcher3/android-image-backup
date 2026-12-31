@@ -1,3 +1,28 @@
+## v3.0.0 — 一个脚本，镜像就落在同目录
+
+**破坏性变更**：删除 PC 端的 `pull_images.sh` 整条流程，不再有批次目录、清单和校验和文件。跑完脚本，关键镜像就出现在**脚本所在目录**。
+
+### 变了什么
+
+- 删除 `scripts/pull_images.sh`：不再有 adb pull / 批次选择 / verify 流程，需要哪张镜像自己 `adb pull` 即可。
+- 默认落地目录改为**脚本所在目录**（`-d` 仍可指定），不再创建 `android-images-<时间>/` 子目录。
+- 产物只有 `*.img`：删掉 `SHA256SUMS`、`MANIFEST.json` / `MANIFEST.txt` 和 `jq` 依赖。
+- 删除 `--no-upload` 兼容旗标和已移除上传参数的专门报错，它们现在一律按未知参数处理。
+- 删除测试里的防复活守卫。
+
+### 用法
+
+```sh
+adb push dump_images.sh /data/local/tmp/
+adb root
+adb shell sh /data/local/tmp/dump_images.sh        # 镜像落在 /data/local/tmp/*.img
+adb pull /data/local/tmp/boot.img .
+```
+
+Termux：`su -c "sh /sdcard/dump_images.sh"`，镜像落在 `/sdcard/`。
+
+本 Release 只含工具与工具自身的校验和，**不含任何设备镜像**。
+
 ## v2.0.0 — 镜像只留本地
 
 **破坏性变更**：工具不再上传任何东西。镜像提取后只保存在设备本地，GitHub Release 只分发工具本身。
