@@ -27,18 +27,15 @@ android-image-backup/
 ## 快速开始
 
 ```sh
-# 1. 推到设备
+# 推到设备
 adb push scripts/dump_images.sh /data/local/tmp/
 
-# 2. 先看分区表
+# 先看分区表（可选）
 adb shell sh /data/local/tmp/dump_images.sh --list
 
-# 3. 提取：镜像落在 /data/local/tmp/*.img
+# 提取：镜像落在 /data/local/tmp/*.img，留在设备上
 adb root
 adb shell sh /data/local/tmp/dump_images.sh
-
-# 4. 按需拉回电脑
-adb pull /data/local/tmp/boot.img .
 ```
 
 Termux 里直接在手机上跑（镜像落在 `/sdcard/*.img`）：

@@ -13,7 +13,7 @@ v2 是两段式：设备端 `dump_images.sh` 把镜像写进 `/sdcard/Download/a
 
 - 镜像直接落在**脚本所在目录**（`-d` 可覆盖），不再有批次子目录。
 - 产物只有 `*.img`。不再生成 `SHA256SUMS`、`MANIFEST.*`，也不再依赖 `jq`。
-- 删除 `pull_images.sh` 与整条 adb pull / verify 流程；要哪张镜像自己 `adb pull`。
+- 删除 `pull_images.sh` 与整条 adb pull / verify 流程；镜像只留在设备上，脚本不提供任何 PC 端步骤。
 - 删除 `--no-upload` 兼容旗标与已移除上传参数的专门报错，一律按未知参数处理；防复活守卫一并移除。
 
 ## 后果

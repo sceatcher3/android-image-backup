@@ -4,7 +4,7 @@
 
 ### 变了什么
 
-- 删除 `scripts/pull_images.sh`：不再有 adb pull / 批次选择 / verify 流程，需要哪张镜像自己 `adb pull` 即可。
+- 删除 `scripts/pull_images.sh`：不再有 adb pull / 批次选择 / verify 流程；镜像只留在设备上。
 - 默认落地目录改为**脚本所在目录**（`-d` 仍可指定），不再创建 `android-images-<时间>/` 子目录。
 - 产物只有 `*.img`：删掉 `SHA256SUMS`、`MANIFEST.json` / `MANIFEST.txt` 和 `jq` 依赖。
 - 删除 `--no-upload` 兼容旗标和已移除上传参数的专门报错，它们现在一律按未知参数处理。
@@ -16,7 +16,6 @@
 adb push dump_images.sh /data/local/tmp/
 adb root
 adb shell sh /data/local/tmp/dump_images.sh        # 镜像落在 /data/local/tmp/*.img
-adb pull /data/local/tmp/boot.img .
 ```
 
 Termux：`su -c "sh /sdcard/dump_images.sh"`，镜像落在 `/sdcard/`。
